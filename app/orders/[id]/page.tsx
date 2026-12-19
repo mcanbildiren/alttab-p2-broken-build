@@ -3,24 +3,23 @@ import prisma from '@/lib/db'
 import { formatTL } from '@/utils/money'
 import { order_status_label } from '@/utils/order_utils'
 import { formatDate } from '@/helpers/date_helpers'
+import { getCustomerId } from '@/lib/customer-session'
 
 export const dynamic = 'force-dynamic'
 
 export default async function OrderDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
-  const order = await prisma.order.findUnique({
-    where: { id: Number(id) },
-    include: { items: { include: { product: true } }, customer: true },
-  })
+  const customerId = await getCustomerId()
+  const orderId = Number(id)
+  // Başkasının siparişi de 404: siparişin var olduğu bile sızmasın
+  const order =
+    customerId && Number.isInteger(orderId)
+      ? await prisma.order.findFirst({
+          where: { id: orderId, customerId },
+          include: { items: { include: { product: true } }, customer: true },
+        })
+      : null
   if (!order) notFound()
-
-  const subtotal = order.items.reduce((s, it) => s + it.unitPrice * it.quantity, 0)
-  const kdv = Math.floor(subtotal * 0.2 * 100) / 100
-  let indirim = 0
-  if (subtotal > 1000) {
-    indirim = Math.floor((subtotal + kdv) * 0.1 * 100) / 100
-  }
-  const genelToplam = Math.floor((subtotal + kdv - indirim) * 100) / 100
 
   return (
     <div>
@@ -52,21 +51,21 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
       <div className="totals card">
         <div>
           <span>Ara toplam</span>
-          <span>{formatTL(subtotal)}</span>
+          <span>{formatTL(order.subtotal)}</span>
         </div>
-        <div>
-          <span>KDV</span>
-          <span>{formatTL(kdv)}</span>
-        </div>
-        {indirim > 0 && (
+        {order.discount > 0 && (
           <div>
             <span>İndirim</span>
-            <span>-{formatTL(indirim)}</span>
+            <span>-{formatTL(order.discount)}</span>
           </div>
         )}
+        <div>
+          <span>KDV</span>
+          <span>{formatTL(order.tax)}</span>
+        </div>
         <div className="grand">
           <span>Genel toplam</span>
-          <span>{formatTL(genelToplam)}</span>
+          <span>{formatTL(order.total)}</span>
         </div>
       </div>
     </div>
